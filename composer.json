@@ -1,7 +1,8 @@
 {
     "name": "artyo/minesweeper",
     "description": "Minesweeper Game",
-    "version": "1.0.0",
+    "version": "1.2.1",
+    "license": "MIT",
     "require": {
         "wp-cli/php-cli-tools": "^0.12.6"
     },
