@@ -27,11 +27,11 @@ class Renderer
 
     private function formatCell(string $cell): string
     {
-        return match($cell) {
-            ' ' => '.',   
-            'F' => '⚑',  
-            'X' => '💣',  
-            '*' => '💥', 
+        return match ($cell) {
+            ' ' => '.',
+            'F' => '⚑',
+            'X' => '💣',
+            '*' => '💥',
             default => $cell,
         };
     }

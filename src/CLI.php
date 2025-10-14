@@ -15,8 +15,14 @@ class CLI
 
     public function run(array $args): void
     {
-        array_shift($args); 
-        $command = $args[0] ?? '--new';
+        array_shift($args);
+        $command = $args[0] ?? null;
+
+        // Если команда не указана, показываем главное меню
+        if ($command === null) {
+            $this->controller->showMainMenu();
+            return;
+        }
 
         switch ($command) {
             case '--new':
@@ -40,9 +46,14 @@ class CLI
                 $this->controller->showHelp();
                 break;
 
+            case '--menu':
+            case '-m':
+                $this->controller->showMainMenu();
+                break;
+
             default:
                 echo "Неизвестная команда: $command\n";
-                $this->controller->showHelp();
+                echo "Используйте --help для справки или запустите без параметров для главного меню.\n";
                 break;
         }
     }
