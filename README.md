@@ -181,3 +181,4 @@ minesweeper -r <ID>
 
 ## Используемые библиотеки
 - `wp-cli/php-cli-tools` — вспомогательные утилиты для CLI
+- `gabordemooij/redbean` — ORM-библиотека RedBeanPHP для работы с базой данных

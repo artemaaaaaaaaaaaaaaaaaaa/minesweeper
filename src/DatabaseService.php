@@ -2,12 +2,10 @@
 
 namespace Artyo\Task03;
 
-use PDO;
-use PDOException;
+use RedBeanPHP\R;
 
 class DatabaseService
 {
-    private PDO $pdo;
     private string $dbPath;
 
     public function __construct(string $dbPath = 'data/minesweeper.db')
@@ -25,154 +23,139 @@ class DatabaseService
         }
 
         try {
-            $this->pdo = new PDO("sqlite:" . $this->dbPath);
-            $this->pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+            // Подключаемся к базе данных через RedBeanPHP
+            R::setup('sqlite:' . $this->dbPath);
+            
+            // Создаем таблицы, если их нет
             $this->createTables();
-        } catch (PDOException $e) {
+        } catch (\Exception $e) {
             throw new \RuntimeException("Не удалось подключиться к базе данных: " . $e->getMessage());
         }
     }
 
     private function createTables(): void
     {
-        // Таблица игр
-        $gamesTable = "
-            CREATE TABLE IF NOT EXISTS games (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                date_played TEXT NOT NULL,
-                player_name TEXT NOT NULL,
-                field_size INTEGER NOT NULL,
-                mines_count INTEGER NOT NULL,
-                mine_positions TEXT NOT NULL,
-                game_result TEXT NOT NULL,
-                total_moves INTEGER NOT NULL,
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-            )
-        ";
-
-        // Таблица ходов
-        $movesTable = "
-            CREATE TABLE IF NOT EXISTS moves (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                game_id INTEGER NOT NULL,
-                move_number INTEGER NOT NULL,
-                row_coord INTEGER NOT NULL,
-                col_coord INTEGER NOT NULL,
-                move_type TEXT NOT NULL,
-                result TEXT NOT NULL,
-                FOREIGN KEY (game_id) REFERENCES games (id) ON DELETE CASCADE
-            )
-        ";
-
-        $this->pdo->exec($gamesTable);
-        $this->pdo->exec($movesTable);
+        // Проверяем, существуют ли уже таблицы
+        $tables = ['game', 'move'];
+        
+        foreach ($tables as $table) {
+            if (!R::inspect($table)) {
+                // Создаем schema для таблиц
+                R::exec("
+                    CREATE TABLE IF NOT EXISTS game (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        date_played TEXT NOT NULL,
+                        player_name TEXT NOT NULL,
+                        field_size INTEGER NOT NULL,
+                        mines_count INTEGER NOT NULL,
+                        mine_positions TEXT NOT NULL,
+                        game_result TEXT NOT NULL,
+                        total_moves INTEGER NOT NULL,
+                        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                    )
+                ");
+                
+                R::exec("
+                    CREATE TABLE IF NOT EXISTS move (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        game_id INTEGER NOT NULL,
+                        move_number INTEGER NOT NULL,
+                        row_coord INTEGER NOT NULL,
+                        col_coord INTEGER NOT NULL,
+                        move_type TEXT NOT NULL,
+                        result TEXT NOT NULL,
+                        FOREIGN KEY (game_id) REFERENCES game (id) ON DELETE CASCADE
+                    )
+                ");
+                break;
+            }
+        }
     }
 
     public function saveGame(GameRecord $gameRecord): int
     {
         try {
-            $this->pdo->beginTransaction();
+            // Создаем bean для игры
+            $game = R::dispense('game');
+            $game->date_played = $gameRecord->getDatePlayed();
+            $game->player_name = $gameRecord->getPlayerName();
+            $game->field_size = $gameRecord->getFieldSize();
+            $game->mines_count = $gameRecord->getMinesCount();
+            $game->mine_positions = $gameRecord->getMinePositions();
+            $game->game_result = $gameRecord->getGameResult();
+            $game->total_moves = $gameRecord->getTotalMoves();
+            $game->created_at = date('Y-m-d H:i:s');
 
-            // Сохраняем игру
-            $stmt = $this->pdo->prepare("
-                INSERT INTO games (
-                    date_played, 
-                    player_name, 
-                    field_size, 
-                    mines_count, 
-                    mine_positions, 
-                    game_result, 
-                    total_moves
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            ");
-
-            $stmt->execute([
-                $gameRecord->getDatePlayed(),
-                $gameRecord->getPlayerName(),
-                $gameRecord->getFieldSize(),
-                $gameRecord->getMinesCount(),
-                $gameRecord->getMinePositions(),
-                $gameRecord->getGameResult(),
-                $gameRecord->getTotalMoves()
-            ]);
-
-            $gameId = $this->pdo->lastInsertId();
+            // Сохраняем игру и получаем ID
+            $gameId = R::store($game);
 
             // Сохраняем ходы
             foreach ($gameRecord->getMoves() as $move) {
-                $moveStmt = $this->pdo->prepare("
-                    INSERT INTO moves (game_id, move_number, row_coord, col_coord, move_type, result)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                ");
-
-                $moveStmt->execute([
-                    $gameId,
-                    $move->getMoveNumber(),
-                    $move->getRowCoord(),
-                    $move->getColCoord(),
-                    $move->getMoveType(),
-                    $move->getResult()
-                ]);
+                $moveBean = R::dispense('move');
+                $moveBean->game_id = $gameId;
+                $moveBean->move_number = $move->getMoveNumber();
+                $moveBean->row_coord = $move->getRowCoord();
+                $moveBean->col_coord = $move->getColCoord();
+                $moveBean->move_type = $move->getMoveType();
+                $moveBean->result = $move->getResult();
+                
+                R::store($moveBean);
             }
 
-            $this->pdo->commit();
             return (int)$gameId;
-        } catch (PDOException $e) {
-            $this->pdo->rollBack();
+        } catch (\Exception $e) {
             throw new \RuntimeException("Ошибка при сохранении игры: " . $e->getMessage());
         }
     }
 
     public function getAllGames(): array
     {
-        $stmt = $this->pdo->query("
+        $games = R::getAll("
             SELECT id, date_played, player_name, field_size, mines_count, game_result, total_moves
-            FROM games
+            FROM game
             ORDER BY created_at DESC
         ");
 
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return $games;
     }
 
     public function getGameById(int $gameId): ?array
     {
-        $stmt = $this->pdo->prepare("
+        $game = R::getRow("
             SELECT id, date_played, player_name, field_size, mines_count, mine_positions, game_result, total_moves
-            FROM games
+            FROM game
             WHERE id = ?
-        ");
-
-        $stmt->execute([$gameId]);
-        $game = $stmt->fetch(PDO::FETCH_ASSOC);
+        ", [$gameId]);
 
         if (!$game) {
             return null;
         }
 
         // Получаем ходы для игры
-        $movesStmt = $this->pdo->prepare("
+        $moves = R::getAll("
             SELECT move_number, row_coord, col_coord, move_type, result
-            FROM moves
+            FROM move
             WHERE game_id = ?
             ORDER BY move_number
-        ");
+        ", [$gameId]);
 
-        $movesStmt->execute([$gameId]);
-        $game['moves'] = $movesStmt->fetchAll(PDO::FETCH_ASSOC);
+        $game['moves'] = $moves;
 
         return $game;
     }
 
     public function deleteGame(int $gameId): bool
     {
-        $stmt = $this->pdo->prepare("DELETE FROM games WHERE id = ?");
-        return $stmt->execute([$gameId]);
+        $game = R::load('game', $gameId);
+        if (!$game->id) {
+            return false;
+        }
+        R::trash($game);
+        return true;
     }
 
     public function getGamesCount(): int
     {
-        $stmt = $this->pdo->query("SELECT COUNT(*) FROM games");
-        return (int)$stmt->fetchColumn();
+        return (int)R::count('game');
     }
 }
